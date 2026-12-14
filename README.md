@@ -20,7 +20,7 @@ All methods in the paper (SPIRE, SPIRE-P, the ablations and controls, and the tw
 | `results/` | one JSON per run (`<Dataset>__<run>__s<seed>.json`): config, validation and test metrics, training curve |
 | `summary/` | the `summary.json`/`summary.md` used for the paper, the agreement results and the tuning selection |
 
-Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip`; unzip it over `results/`.
+Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v1.0/ranks.zip>, 60 MB); unzip it over `results/`.
 
 ## Setup
 
