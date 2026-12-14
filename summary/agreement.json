@@ -1,0 +1,41 @@
+{
+ "Musical_Instruments": {
+  "n_trans": 200000,
+  "AUC_next_vs_random": 0.68185730355,
+  "AUC_next_vs_nearmiss": 0.472408284975,
+  "AUC_liked_vs_disliked": 0.5061791701728361,
+  "n_liked": 172344,
+  "n_disliked": 14248,
+  "mean_cos_next": 0.6327874660491943,
+  "mean_cos_nearmiss": 0.6412829756736755,
+  "mean_cos_random": 0.5733104944229126,
+  "mean_cos_liked": 0.6328145265579224,
+  "mean_cos_disliked": 0.6309268474578857
+ },
+ "Industrial_and_Scientific": {
+  "n_trans": 200000,
+  "AUC_next_vs_random": 0.67804150925,
+  "AUC_next_vs_nearmiss": 0.485716287325,
+  "AUC_liked_vs_disliked": 0.47298998607693027,
+  "n_liked": 174190,
+  "n_disliked": 14450,
+  "mean_cos_next": 0.5757405757904053,
+  "mean_cos_nearmiss": 0.5813667178153992,
+  "mean_cos_random": 0.5004695653915405,
+  "mean_cos_liked": 0.5747858881950378,
+  "mean_cos_disliked": 0.5861642956733704
+ },
+ "Video_Games": {
+  "n_trans": 200000,
+  "AUC_next_vs_random": 0.7361819924375,
+  "AUC_next_vs_nearmiss": 0.5024864957625,
+  "AUC_liked_vs_disliked": 0.5156331703489313,
+  "n_liked": 161673,
+  "n_disliked": 20312,
+  "mean_cos_next": 0.5829625129699707,
+  "mean_cos_nearmiss": 0.5828220844268799,
+  "mean_cos_random": 0.49414414167404175,
+  "mean_cos_liked": 0.5836620926856995,
+  "mean_cos_disliked": 0.5779765248298645
+ }
+}

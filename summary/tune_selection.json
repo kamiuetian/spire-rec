@@ -1,0 +1,14 @@
+{
+ "Industrial_and_Scientific|sasrec_mm": "_dr0.1",
+ "Industrial_and_Scientific|llmesr_mm": "_lr5e-4",
+ "Industrial_and_Scientific|sa2c": "_lr2e-3",
+ "Industrial_and_Scientific|spire_cosine": "_dr0.5",
+ "Musical_Instruments|sasrec_mm": "_dr0.1",
+ "Musical_Instruments|llmesr_mm": "_lr5e-4",
+ "Musical_Instruments|sa2c": "default",
+ "Musical_Instruments|spire_cosine": "default",
+ "Video_Games|sasrec_mm": "_dr0.1",
+ "Video_Games|llmesr_mm": "_dr0.1",
+ "Video_Games|sa2c": "_lr2e-3",
+ "Video_Games|spire_cosine": "default"
+}

@@ -1,0 +1,6 @@
+*.npz
+*_ranks.npy
+__pycache__/
+tmp/
+tables/
+figures/
