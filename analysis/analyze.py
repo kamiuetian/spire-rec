@@ -21,7 +21,18 @@ for d in a.dirs:
         rk = f.replace(".json", "_ranks.npy")
         if os.path.exists(rk): RK[ds][meth][seed] = np.load(rk)
 
-METRICS = ["HR@10", "NDCG@10", "HR@20", "NDCG@20", "MRR", "SatNDCG@10", "LikedHR@10", "TailHR@10"]
+# hit rate on test targets rated 1-2 stars, recomputed from the saved ranks for every run (older runs lack it)
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for ds in list(R):
+    rf = os.path.join(_HERE, "..", "analysis", f"test_ratings_{ds}.npy")
+    if not os.path.exists(rf): continue
+    low = np.load(rf) <= 2
+    for meth in R[ds]:
+        for sd in R[ds][meth]:
+            if sd in RK[ds].get(meth, {}) and len(RK[ds][meth][sd]) == len(low):
+                R[ds][meth][sd]["test"]["LowHR@10"] = float((RK[ds][meth][sd][low] < 10).mean())
+
+METRICS = ["HR@10", "NDCG@10", "HR@20", "NDCG@20", "MRR", "SatNDCG@10", "LikedHR@10", "TailHR@10", "LowHR@10"]
 MAIN = ["pop", "ease", "itemknn", "gru4rec", "sasrec", "sasrec_t", "sasrec_mm", "llmesr", "llmesr_mm", "sqn", "snqn", "sa2c", "spire", "spire_cosine"]
 NICE = {"pop": "Pop", "ease": "EASE", "itemknn": "ItemKNN", "gru4rec": "GRU4Rec", "sasrec": "SASRec", "sasrec_t": "SASRec-T", "sasrec_mm": "SASRec-MM", "llmesr": "LLM-ESR", "llmesr_mm": "LLM-ESR-MM",
         "sqn": "SQN-MM", "snqn": "SNQN-MM", "sa2c": "SA2C-MM", "spire": "SPIRE",
@@ -50,7 +61,8 @@ def per_user_ndcg(r, k=10):
     return (r < k) / np.log2(r + 2)
 
 def summary(ds, meth, metric, which="test"):
-    v = [R[ds][meth][s][which][metric] for s in sorted(R[ds][meth])]
+    v = [R[ds][meth][s][which][metric] for s in sorted(R[ds][meth]) if metric in R[ds][meth][s][which]]
+    if not v: return float("nan"), float("nan"), 0
     return np.mean(v), (np.std(v, ddof=1) if len(v) > 1 else 0.0), len(v)
 
 lines = []; out_json = {}
@@ -139,6 +151,38 @@ for ds in sorted(R):
         lines.append(f"- {x_} vs {y_}: d={d.mean():+.5f} margin=±{eps:.5f} 90%CI=[{d.mean() - 1.645 * se:+.5f},{d.mean() + 1.645 * se:+.5f}] p_TOST={p_t:.2e}")
         out_json[ds].setdefault("_tost", {})[f"{x_}-{y_}"] = {"delta": float(d.mean()), "margin": float(eps), "p": p_t,
                                                              "ci90": [float(d.mean() - 1.645 * se), float(d.mean() + 1.645 * se)]}
+    # seed-level equivalence: Welch TOST on the per-seed test NDCG@10 of each variant (all seeds of each),
+    # margin = 2% of the reference mean; this tests training randomness, which the per-user test ignores
+    for x_, y_ in TOST:
+        if x_ not in R[ds] or y_ not in R[ds]: continue
+        xs = np.array([R[ds][x_][s]["test"]["NDCG@10"] for s in R[ds][x_]]); ys = np.array([R[ds][y_][s]["test"]["NDCG@10"] for s in R[ds][y_]])
+        if len(xs) < 2 or len(ys) < 2: continue
+        vx, vy = xs.var(ddof=1) / len(xs), ys.var(ddof=1) / len(ys); se = np.sqrt(vx + vy)
+        dfw = (vx + vy) ** 2 / (vx ** 2 / (len(xs) - 1) + vy ** 2 / (len(ys) - 1)) if vx + vy > 0 else 1e9
+        dm = xs.mean() - ys.mean(); eps = TOST_MARGIN * ys.mean()
+        p_t = float(max(1 - tdist.cdf((dm + eps) / se, dfw), tdist.cdf((dm - eps) / se, dfw)))
+        q = tdist.ppf(0.95, dfw)
+        lines.append(f"- seed-level {x_} (n={len(xs)}) vs {y_} (n={len(ys)}): d={dm:+.5f} margin=±{eps:.5f} 90%CI=[{dm - q * se:+.5f},{dm + q * se:+.5f}] p_TOST={p_t:.2e}")
+        out_json[ds].setdefault("_tost_seed", {})[f"{x_}-{y_}"] = {"delta": float(dm), "margin": float(eps), "p": p_t, "n": [len(xs), len(ys)],
+                                                                  "ci90": [float(dm - q * se), float(dm + q * se)]}
+    # mean validation NDCG@10 at the selected eta (for selecting among variants, e.g. the label-smoothing grid)
+    for m in R[ds]:
+        out_json[ds].setdefault("_valid_ndcg", {})[m] = float(np.mean([_valid0(R[ds][m][s]) for s in R[ds][m]]))
+    # selected fusion weight eta per seed
+    for m in R[ds]:
+        out_json[ds].setdefault("_eta", {})[m] = [R[ds][m][s]["eta"] for s in sorted(R[ds][m])]
+    # critic diagnostics (runs from review round 3 on): ranking by Q alone, Spearman(Q of test item, its rating)
+    for m in R[ds]:
+        cd = [R[ds][m][s]["critic"] for s in sorted(R[ds][m]) if "critic" in R[ds][m][s]]
+        if cd: out_json[ds].setdefault("_critic", {})[m] = {k: float(np.mean([c[k] for c in cd])) for k in ("NDCG@10", "HR@10", "spearman_q_rating")} | {"n": len(cd)}
+    # reward-ensemble diagnostics: mean and std of the ensemble over sampled unlogged items, share clipped to zero
+    for m in R[ds]:
+        dg = [np.mean([h[k] for h in R[ds][m][s]["hist"] if k in h]) for s in R[ds][m] for k in ("rm_mu_mean",) if any(k in h for h in R[ds][m][s].get("hist", []))]
+        if dg:
+            agg = {}
+            for k in ("rm_mu_mean", "rm_sd_mean", "rm_cv_mean", "rm_zero_mean"):
+                agg[k] = float(np.mean([np.mean([h[k] for h in R[ds][m][s]["hist"] if k in h]) for s in R[ds][m] if any(k in h for h in R[ds][m][s].get("hist", []))]))
+            out_json[ds].setdefault("_rm_diag", {})[m] = agg
     # mean imputed reward per unlogged action (recorded from review round 2 on)
     for m in R[ds]:
         rm = [R[ds][m][s]["hist"][-1].get("rneg_mean") for s in R[ds][m] if R[ds][m][s].get("hist")]

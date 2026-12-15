@@ -8,12 +8,21 @@ NICE = {"pop": "Pop", "ease": "EASE", "itemknn": "ItemKNN", "gru4rec": "GRU4Rec"
         "sqn": "SQN-MM", "snqn": "SNQN-MM", "sa2c": "SA2C-MM", "spire": "SPIRE-P (pre-specified)", "spire_cosine": "\\textbf{SPIRE}"}
 M = ["HR@10", "NDCG@10", "HR@20", "NDCG@20"]
 def v(ds, m, mt): return S[ds][m][mt][0] if ds in S and m in S[ds] else None
+def nseeds(m): return sorted({S[ds][m]["NDCG@10"][2] for ds, _ in DS if ds in S and m in S[ds]})
+def seed_note(methods, label=lambda m: NICE.get(m, m)):
+    """'mean over three seeds' plus the methods that have more"""
+    more = [(m, nseeds(m)) for m in methods if any(n > 3 for n in nseeds(m))]
+    if not more: return "mean over three seeds"
+    groups = {}
+    for m, ns in more: groups.setdefault(max(ns), []).append(label(m))
+    words = {4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+    return "mean over three seeds (" + "; ".join(f"{words.get(k, k)} for " + ", ".join(v) for k, v in sorted(groups.items(), reverse=True)) + ")"
 
 # ---------------- main table
 L = ["\\begin{table*}[t]", "\\centering",
-     "\\caption{Overall performance (full ranking over all items, test split, mean over three seeds). Best in bold, best baseline underlined. "
+     "\\caption{Overall performance (full ranking over all items, test split, " + seed_note(BASE + OURS, lambda m: {"spire": "SPIRE-P", "spire_cosine": "SPIRE"}.get(m, NICE[m])) + "). Best in bold, best baseline underlined. "
      "$\\dagger$: SPIRE is better than the method with Holm-adjusted $p<0.05$ (paired two-sided Wilcoxon over users on NDCG@10, twelve comparisons per dataset). Pop, EASE and ItemKNN are deterministic and run once; EASE's $\\lambda$ and ItemKNN's neighbourhood size and shrinkage are selected on validation. "
-     "The last rows give relative improvements over the best baseline per column.}\\label{tab:main}",
+     "The last rows give relative improvements over the best baseline per column, computed from unrounded means.}\\label{tab:main}",
      "\\setlength{\\tabcolsep}{3.2pt}", "\\begin{tabular}{l" + "cccc" * 3 + "}", "\\toprule",
      " & " + " & ".join(f"\\multicolumn{{4}}{{c}}{{{short}}}" for _, short in DS) + "\\\\",
      "\\cmidrule(lr){2-5}\\cmidrule(lr){6-9}\\cmidrule(lr){10-13}",
@@ -47,12 +56,12 @@ L += ["\\bottomrule", "\\end{tabular}", "\\end{table*}"]
 open(os.path.join(out, "tab_main.tex"), "w").write("\n".join(L))
 
 # ---------------- beyond-accuracy
-B = ["SatNDCG@10", "LikedHR@10", "TailHR@10"]
-L = ["\\begin{table}[t]", "\\centering", "\\caption{Satisfaction-weighted NDCG@10, hit rate on liked targets (4--5 stars) and on long-tail targets (outside the 20\\% most popular training items); test split, mean over three seeds.}\\label{tab:beyond}",
-     "\\setlength{\\tabcolsep}{3pt}", "\\begin{tabular}{llccc}", "\\toprule", "Data & Method & Sat-N@10 & Liked-H@10 & Tail-H@10\\\\", "\\midrule"]
+B = ["HR@10", "LikedHR@10", "LowHR@10", "TailHR@10"]
+L = ["\\begin{table}[t]", "\\centering", "\\caption{Hit rate at 10 on all test targets, on targets the user rated 4--5 stars (liked), on targets rated 1--2 stars (disliked) and on long-tail targets (outside the 20\\% most popular training items); test split, " + seed_note(["sasrec_mm", "llmesr_mm", "sa2c", "spire", "spire_cosine"], lambda m: {"spire": "SPIRE-P", "spire_cosine": "SPIRE"}.get(m, NICE[m])) + ".}\\label{tab:beyond}",
+     "\\setlength{\\tabcolsep}{3pt}", "\\begin{tabular}{llcccc}", "\\toprule", "Data & Method & All & Liked & Disliked & Tail\\\\", "\\midrule"]
 for i, (ds, short) in enumerate(DS):
     for j, meth in enumerate(["sasrec_mm", "llmesr_mm", "sa2c", "spire", "spire_cosine"]):
-        if v(ds, meth, "SatNDCG@10") is None: continue
+        if v(ds, meth, "LikedHR@10") is None: continue
         nm = {"spire": "SPIRE-P", "spire_cosine": "SPIRE"}.get(meth, NICE[meth])
         L.append(f"{short if j == 0 else ''} & {nm} & " + " & ".join(f"{v(ds, meth, b):.4f}" for b in B) + "\\\\")
     if i < len(DS) - 1: L.append("\\midrule")
@@ -80,7 +89,7 @@ ROWS = [("Reference", None),
         ("spire_noimg", "encoder without image"),
         ("spire_notext", "encoder without text")]
 L = ["\\begin{table}[t]", "\\centering",
-     "\\caption{Where and how imputed rewards enter learning. Test NDCG@10, mean $\\pm$ sample std over seeds; the number of seeds is given in parentheses when it is below three. Validation NDCG@10 ranks the imputation functions in the same order on every dataset.}\\label{tab:ablation}",
+     "\\caption{Where and how imputed rewards enter learning. Test NDCG@10, mean $\\pm$ sample std over seeds; the number of seeds is given in parentheses when it differs from three. Validation NDCG@10 ranks the imputation functions in the same order on every dataset.}\\label{tab:ablation}",
      "\\setlength{\\tabcolsep}{2pt}", "\\resizebox{\\columnwidth}{!}{%", "\\begin{tabular}{lccc}", "\\toprule", "Variant & MI & IS & VG\\\\", "\\midrule"]
 for key, lab in ROWS:
     if lab is None:
@@ -89,7 +98,7 @@ for key, lab in ROWS:
     for ds, _ in DS:
         if ds in S and key in S[ds]:
             mu, sd, n = S[ds][key]["NDCG@10"]
-            row.append(f"{mu:.4f}" + (f"$\\pm${sd:.4f}" if n > 1 else "") + (f" ({n})" if n < 3 else ""))
+            row.append(f"{mu:.4f}" + (f"$\\pm${sd:.4f}" if n > 1 else "") + (f" ({n})" if n != 3 else ""))
         else: row.append("--")
     L.append(" & ".join(row) + "\\\\")
 L += ["\\bottomrule", "\\end{tabular}}", "\\end{table}"]
@@ -100,7 +109,7 @@ CTRL = [("Reference", None),
         ("sasrec_mm", "SASRec-MM"),
         ("sa2c", "SA2C-MM ($\\eta$ chosen on validation)"),
         ("spire_cosine", "\\textbf{SPIRE} (similarity, $\\rho=0.1$)"),
-        ("semsup_cosine", "Sup+Sim (no critic)"),
+        ("semsup_cosine", "Sup+Sim (SASRec-MM + SST, no critic)"),
         ("Same mean imputed reward as SPIRE", None),
         ("spire_cosmean", "constant $=$ mean similarity"),
         ("spire_ensmatch", "learned ensemble, rescaled"),
@@ -109,18 +118,19 @@ CTRL = [("Reference", None),
         ("sasrec_mm_ls0.05", "label smoothing $\\epsilon=0.05$"),
         ("sasrec_mm_ls0.1", "label smoothing $\\epsilon=0.1$"),
         ("sasrec_mm_ls0.2", "label smoothing $\\epsilon=0.2$"),
+        ("sasrec_mm_ls0.3", "label smoothing $\\epsilon=0.3$"),
+        ("sasrec_mm_ls0.45", "label smoothing $\\epsilon=0.45$"),
+        ("sasrec_mm_ls0.6", "label smoothing $\\epsilon=0.6$"),
         ("sasrec_mm_cl", "contrastive (DuoRec-style)"),
         ("Critic forced into the ranking ($\\eta\\geq1$)", None),
         ("le_style_q", "critic-route imputation (LE-style)"),
         ("sa2c_q", "SA2C-MM"),
-        ("Soft targets on the LLM-ESR-MM backbone", None),
-        ("llmesr_mm", "LLM-ESR-MM"),
-        ("llmesr_mm_sst", "LLM-ESR-MM + semantic soft targets")]
+        ]
 L = ["\\begin{table}[t]", "\\centering",
-     "\\caption{Controls for the mechanism. Test NDCG@10, mean $\\pm$ sample std over three seeds. "
+     "\\caption{Controls for the mechanism. Test NDCG@10, mean $\\pm$ sample std over three seeds unless the number of seeds is given in parentheses. "
      "The equal-mass rows keep SPIRE's routes, sampler and weights and change only the imputed rewards, "
      "rescaled per batch to the mean similarity reward (0.61 on MI, 0.54 on IS and VG). "
-     "The fourth block selects $\\eta\\in\\{1,2,4,8\\}$ on validation, so the critic always enters the ranking. The last block adds SPIRE's soft-target actor term (similarity, $\\rho=0.1$) to LLM-ESR-MM.}\\label{tab:controls}",
+     "The last block selects $\\eta\\in\\{1,2,4,8\\}$ on validation, so the critic always enters the ranking.}\\label{tab:controls}",
      "\\setlength{\\tabcolsep}{2pt}", "\\resizebox{\\columnwidth}{!}{%", "\\begin{tabular}{lccc}", "\\toprule", "Variant & MI & IS & VG\\\\", "\\midrule"]
 for key, lab in CTRL:
     if lab is None:
@@ -129,11 +139,84 @@ for key, lab in CTRL:
     for ds, _ in DS:
         if ds in S and key in S[ds]:
             mu, sd, n = S[ds][key]["NDCG@10"]
-            row.append(f"{mu:.4f}$\\pm${sd:.4f}" + (f" ({n})" if n < 3 else ""))
+            row.append(f"{mu:.4f}$\\pm${sd:.4f}" + (f" ({n})" if n != 3 else ""))
         else: row.append("--")
     L.append(" & ".join(row) + "\\\\")
 L += ["\\bottomrule", "\\end{tabular}}", "\\end{table}"]
 open(os.path.join(out, "tab_controls.tex"), "w").write("\n".join(L))
+
+# ---------------- review-round-3: what the semantic soft targets need (Sup+Sim variants at equal mass) and transfer to LLM-ESR
+SST = [("Reference", None),
+       ("sasrec_mm", "SASRec-MM (no soft targets)"),
+       ("best_ls", "SASRec-MM, best label smoothing (validation)"),
+       ("semsup_cosine", "Sup+Sim: 8 near-misses + 8 uniform, LLM+CLIP"),
+       ("Which items receive the mass (16 items, same mean reward)", None),
+       ("semsup_cosine_nearonly", "near-misses only"),
+       ("semsup_cosine_unionly", "uniform items only"),
+       ("Which space defines near-misses and similarity (same mean reward)", None),
+       ("semsup_cosine_text", "LLM text only"),
+       ("semsup_cosine_img", "CLIP image only"),
+       ("semsup_cosine_cf", "collaborative (SVD of training interactions)"),
+       ("SST on the LLM-ESR-MM backbone", None),
+       ("llmesr_mm", "LLM-ESR-MM"),
+       ("llmesr_mm_sst_rho0.05", "+ SST, $\\rho=0.05$"),
+       ("llmesr_mm_sst", "+ SST, $\\rho=0.1$"),
+       ("llmesr_mm_sst_rho0.2", "+ SST, $\\rho=0.2$")]
+LS_GRID = ["sasrec_mm_ls0.05", "sasrec_mm_ls0.1", "sasrec_mm_ls0.2", "sasrec_mm_ls0.3", "sasrec_mm_ls0.45", "sasrec_mm_ls0.6"]
+L = ["\\begin{table}[t]", "\\centering",
+     "\\caption{What semantic soft targets (SST) need. Test NDCG@10, mean $\\pm$ sample std over three seeds unless the number of seeds is given in parentheses. "
+     "All Sup+Sim variants are SASRec-MM with the soft-target term ($\\rho=0.1$, similarity imputation, no critic); in the middle blocks the imputed rewards are rescaled per batch to the mean of the default (0.61 on MI, 0.54 on IS and VG), "
+     "so only the choice of items differs. Best label smoothing: $\\epsilon\\in\\{0.05,\\ldots,0.6\\}$ selected on validation.}\\label{tab:sst}",
+     "\\setlength{\\tabcolsep}{2pt}", "\\resizebox{\\columnwidth}{!}{%", "\\begin{tabular}{lccc}", "\\toprule", "Variant & MI & IS & VG\\\\", "\\midrule"]
+for key, lab in SST:
+    if lab is None:
+        L.append(f"\\multicolumn{{4}}{{l}}{{\\emph{{{key}}}}}\\\\"); continue
+    row = ["\\quad " + lab]
+    for ds, _ in DS:
+        k = key
+        if key == "best_ls":
+            cands = [m for m in LS_GRID if m in S.get(ds, {}) and m in S[ds].get("_valid_ndcg", {})]
+            k = max(cands, key=lambda m: S[ds]["_valid_ndcg"][m]) if cands else None
+        if k and ds in S and k in S[ds]:
+            mu, sd, n = S[ds][k]["NDCG@10"]
+            c = f"{mu:.4f}$\\pm${sd:.4f}" + (f" ({n})" if n != 3 else "")
+            if key == "best_ls": c += f" [{k.split('ls')[-1]}]"
+            row.append(c)
+        else: row.append("--")
+    L.append(" & ".join(row) + "\\\\")
+L += ["\\bottomrule", "\\end{tabular}}", "\\end{table}"]
+open(os.path.join(out, "tab_sst.tex"), "w").write("\n".join(L))
+
+# ---------------- diagnostics: selected eta, critic on its own, reward ensemble
+L = ["\\begin{table}[t]", "\\centering",
+     "\\caption{Diagnostics. Top: number of runs in which validation selects $\\eta>0$ (the critic enters the ranking), out of all runs. "
+     "Middle: test NDCG@10 when items are ranked by the critic's $Q$ alone, and Spearman correlation between $Q(s,i_{T})$ of the test item and its rating "
+     "(runs that recorded them; number in parentheses). Bottom: SPIRE-P's reward ensemble over sampled unlogged items: mean $\\mu$, standard deviation $\\sigma$, "
+     "mean $\\sigma/\\mu$, and share of items whose pessimistic reward $\\mu-\\kappa\\sigma$ is clipped to zero.}\\label{tab:diag}",
+     "\\setlength{\\tabcolsep}{3pt}", "\\begin{tabular}{lccc}", "\\toprule", " & MI & IS & VG\\\\", "\\midrule"]
+for m, lab in [("sqn", "SQN-MM"), ("snqn", "SNQN-MM"), ("sa2c", "SA2C-MM"), ("spire", "SPIRE-P"), ("spire_cosine", "SPIRE")]:
+    cells = []
+    for ds, _ in DS:
+        e = S.get(ds, {}).get("_eta", {}).get(m)
+        cells.append(f"{sum(x > 0 for x in e)}/{len(e)}" if e else "--")
+    L.append(f"$\\eta>0$: {lab} & " + " & ".join(cells) + "\\\\")
+L.append("\\midrule")
+for m, lab in [("sa2c", "SA2C-MM"), ("spire_cosine", "SPIRE"), ("spire", "SPIRE-P")]:
+    for key, kl in [("NDCG@10", "critic-only NDCG@10"), ("spearman_q_rating", "Spearman($Q$, rating)")]:
+        cells = []
+        for ds, _ in DS:
+            c = S.get(ds, {}).get("_critic", {}).get(m)
+            cells.append(f"{c[key]:.4f} ({c['n']})" if c else "--")
+        L.append(f"{lab}: {kl} & " + " & ".join(cells) + "\\\\")
+L.append("\\midrule")
+for key, kl in [("rm_mu_mean", "ensemble $\\mu$"), ("rm_sd_mean", "ensemble $\\sigma$"), ("rm_cv_mean", "mean $\\sigma/\\mu$"), ("rm_zero_mean", "share clipped to 0")]:
+    cells = []
+    for ds, _ in DS:
+        c = S.get(ds, {}).get("_rm_diag", {}).get("spire")
+        cells.append(f"{c[key]:.3f}" if c else "--")
+    L.append(f"{kl} & " + " & ".join(cells) + "\\\\")
+L += ["\\bottomrule", "\\end{tabular}", "\\end{table}"]
+open(os.path.join(out, "tab_diag.tex"), "w").write("\n".join(L))
 
 # ---------------- semantics-engagement agreement diagnostic
 AG = os.path.join(os.path.dirname(sys.argv[1]), "agreement.json")

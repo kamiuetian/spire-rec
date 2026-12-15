@@ -1,8 +1,8 @@
-# SPIRE: policy-side semantic reward imputation for offline RL recommenders
+# SPIRE: semantic soft targets for offline RL recommenders
 
 Code, run results and analysis scripts for the paper
 
-> M. Kamran, M. Maqsood and M. A. Ghazanfar, **Where Should Semantics Enter Offline RL Recommenders? Policy-Side Reward Imputation from LLM and CLIP Embeddings for Multimodal Sequential Recommendation**, submitted to IEEE Access.
+> M. Kamran, M. Maqsood and M. A. Ghazanfar, **Where Should LLM and CLIP Semantics Enter Offline RL Recommenders? Semantic Soft Targets, Not the Critic**, submitted to IEEE Access.
 
 All methods in the paper (SPIRE, SPIRE-P, the ablations and controls, and the twelve baselines: Pop, EASE, ItemKNN, GRU4Rec, SASRec, SASRec-T, SASRec-MM, SQN, SNQN, SA2C, LLM-ESR and LLM-ESR-MM) are implemented in one file, `src/spire.py`.
 
@@ -20,7 +20,7 @@ All methods in the paper (SPIRE, SPIRE-P, the ablations and controls, and the tw
 | `results/` | one JSON per run (`<Dataset>__<run>__s<seed>.json`): config, validation and test metrics, training curve |
 | `summary/` | the `summary.json`/`summary.md` used for the paper, the agreement results and the tuning selection |
 
-Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v1.0/ranks.zip>, 60 MB); unzip it over `results/`.
+Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks.zip>, 83 MB, all 568 runs); unzip it over `results/`. Release v1.0 holds the ranks of the first submission.
 
 ## Setup
 
@@ -50,6 +50,11 @@ Source: Amazon Reviews 2023 (McAuley Lab), <https://huggingface.co/datasets/McAu
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite main,llmesr,controls_cos --seeds 0 1 2
 # simple baselines (deterministic)
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite simple --seeds 0
+# revision: seeds 3-5 for the main comparison and equivalence pairs, SPIRE-P seed 3
+python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_seeds,rv_spirep --seeds 3
+python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_seeds --seeds 4 5
+# revision controls: label smoothing up to 0.6, near-miss vs uniform mass, text/image/collaborative neighbours, LLM-ESR soft-target weight
+python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_ls,rv_mass,rv_feats,rv_esrrho --seeds 0 1 2
 # ablations, sensitivity, equal-budget tuning sweep
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite ablation,sens --seeds 0 1 2
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite tune --seeds 0
@@ -57,7 +62,7 @@ python src/run_all.py --data Musical_Instruments.npz --out results/ --suite tune
 python src/run_all.py --data Musical_Instruments.npz --out tmp/ --suite smoke --quick
 ```
 
-Run names map to the paper as follows: `spire_cosine` = SPIRE, `spire` = SPIRE-P (pre-specified ensemble imputation), `llmesr_mm` = LLM-ESR-MM, `sa2c` = SA2C-MM, `sasrec_mm` = SASRec-MM. All suites are listed in `SUITES` at the top of `src/run_all.py`; default hyperparameters are in `DEFAULT` at the end of `src/spire.py`. Existing result files are skipped, so an interrupted suite can be resumed.
+Run names map to the paper as follows: `spire_cosine` = SPIRE, `spire` = SPIRE-P (pre-specified ensemble imputation), `semsup_cosine` = Sup+Sim (SASRec-MM with the semantic soft-target term, no critic), `spire_cosmean` = SPIRE with a constant equal to the mean similarity, `llmesr_mm` = LLM-ESR-MM, `llmesr_mm_sst` = LLM-ESR-MM with soft targets, `sa2c` = SA2C-MM, `sasrec_mm` = SASRec-MM. The `semsup_cosine_nearonly`/`_unionly` and `semsup_cosine_text`/`_img`/`_cf` runs are the mass and neighbour-space controls, `sasrec_mm_ls<eps>` is label smoothing. All suites are listed in `SUITES` at the top of `src/run_all.py`; default hyperparameters are in `DEFAULT` at the end of `src/spire.py`. Existing result files are skipped, so an interrupted suite can be resumed.
 
 ## Reproducing the tables and figures
 

@@ -241,9 +241,32 @@ class RewardEnsemble(nn.Module):
         return torch.stack([torch.sigmoid(h(z).squeeze(-1)) for h in self.heads])
 
 
-def frozen_features(data, device):
+def cf_features(data, k=64):
+    """Collaborative item vectors: truncated SVD of the binary user-item matrix of the training prefixes
+    (item factor V * sqrt(S)); items without training interactions get a zero vector."""
+    import scipy.sparse as sp
+    from scipy.sparse.linalg import svds
+    rows, cols = [], []
+    for ui, s in enumerate(data.seqs):
+        it = np.unique(np.asarray(s[:-2], dtype=np.int64))
+        rows.append(np.full(len(it), ui)); cols.append(it)
+    rows = np.concatenate(rows); cols = np.concatenate(cols)
+    X = sp.csr_matrix((np.ones(len(rows), dtype=np.float64), (rows, cols)), shape=(data.n_users, data.n_items + 1))
+    v0 = np.random.RandomState(0).rand(min(X.shape))
+    _, S, Vt = svds(X, k=k, v0=v0)
+    f = torch.tensor((Vt.T * np.sqrt(S)).astype(np.float32))
+    f[0] = 0
+    return f
+
+
+def frozen_features(data, device, kind="mm"):
+    """Item vectors that define the soft targets. mm (default): [LLM text : 0.5 * CLIP image];
+    text / img: one modality only; cf: collaborative SVD vectors (no content at all)."""
     t = F.normalize(data.text, dim=-1); v = F.normalize(data.img, dim=-1) * data.img_mask.unsqueeze(-1)
-    f = torch.cat([t, 0.5 * v], -1)
+    if kind == "text": f = t.clone()
+    elif kind == "img": f = v.clone()
+    elif kind == "cf": f = cf_features(data)
+    else: f = torch.cat([t, 0.5 * v], -1)
     f[0] = 0
     return f.to(device)
 
@@ -332,9 +355,35 @@ def evaluate(net, data, split, device, eta=0.0, ks=(10, 20), bs=1024):
         out[f"TailHR@{k}"] = hit[tail].mean() if tail.any() else 0.0
         liked = tr >= 4
         out[f"LikedHR@{k}"] = hit[liked].mean()
+        out[f"LowHR@{k}"] = hit[tr <= 2].mean() if (tr <= 2).any() else 0.0
     out["MRR"] = (1.0 / (r + 1)).mean()
     net.train()
     return out, r
+
+
+@torch.no_grad()
+def critic_diagnostics(net, data, device, bs=1024):
+    """Does the critic carry ranking information of its own? Test ranking by Q alone (history excluded),
+    and the Spearman correlation between Q(s, logged test item) and that item's rating."""
+    net.eval()
+    X, T, TR, H = data.eval_arrays("test")
+    E = net.items.all_items(); ranks, qt = [], []
+    for b in range(0, X.shape[0], bs):
+        x = X[b:b + bs].to(device)
+        h = net.states(x, E)[:, -1]
+        s = net.q_values(h, E)
+        t = T[b:b + bs].to(device)
+        qt.append(s.gather(1, t.unsqueeze(1)).squeeze(1).cpu())
+        s.scatter_(1, H[b:b + bs].to(device), -1e9); s[:, 0] = -1e9
+        ts = s.gather(1, t.unsqueeze(1))
+        ranks.append(((s > ts).sum(1) + 0.5 * ((s == ts).sum(1) - 1)).floor().long().cpu())
+    r = torch.cat(ranks).numpy(); q = torch.cat(qt).numpy(); tr = TR.numpy()
+    from scipy.stats import spearmanr
+    out = _metrics_from_ranks(data, r, T, TR)
+    out["spearman_q_rating"] = float(spearmanr(q, tr).correlation)
+    out["q_mean"] = float(q.mean()); out["q_std"] = float(q.std())
+    net.train()
+    return out
 
 
 # ----------------------------------------------------------------------------- training
@@ -361,6 +410,7 @@ def run_pop(cfg, data, out_dir, device, log):
             hit = (r < k).astype(float); nd = hit / np.log2(r + 2)
             res[f"HR@{k}"] = hit.mean(); res[f"NDCG@{k}"] = nd.mean(); res[f"SatNDCG@{k}"] = (nd * tr / 5).mean()
             tail = data.is_tail[tgt]; res[f"TailHR@{k}"] = hit[tail].mean(); res[f"LikedHR@{k}"] = hit[tr >= 4].mean()
+            res[f"LowHR@{k}"] = hit[tr <= 2].mean() if (tr <= 2).any() else 0.0
         res["MRR"] = (1.0 / (r + 1)).mean()
         out[split] = {k: float(v) for k, v in res.items()}
         if split == "test": ranks = r
@@ -378,6 +428,7 @@ def _metrics_from_ranks(data, r, T, TR):
         hit = (r < k).astype(float); nd = hit / np.log2(r + 2)
         res[f"HR@{k}"] = hit.mean(); res[f"NDCG@{k}"] = nd.mean(); res[f"SatNDCG@{k}"] = (nd * tr / 5).mean()
         tail = data.is_tail[tgt]; res[f"TailHR@{k}"] = hit[tail].mean(); res[f"LikedHR@{k}"] = hit[tr >= 4].mean()
+        res[f"LowHR@{k}"] = hit[tr <= 2].mean() if (tr <= 2).any() else 0.0
     res["MRR"] = (1.0 / (r + 1)).mean()
     return {k: float(v) for k, v in res.items()}
 
@@ -447,6 +498,9 @@ def run_itemitem(cfg, data, out_dir, device, log):
     return o
 
 
+_DIAG = {}
+
+
 def impute_rewards(cfg, u, negs, a, feats, rm, kappa):
     """Imputed reward for unlogged actions `negs` (n, k). Returns lam * r * mask (target excluded).
     ensemble / const / cosine as in the paper; reviewer-requested magnitude-matched controls:
@@ -456,11 +510,18 @@ def impute_rewards(cfg, u, negs, a, feats, rm, kappa):
     mask = (negs != a.unsqueeze(1)).float()
     if imp in ("ensemble", "ens_matched"):
         pr = rm(u.unsqueeze(1).expand(-1, negs.shape[1], -1), feats[negs])   # K, n, k
-        r = (pr.mean(0) - kappa * pr.std(0)).clamp(min=0)
+        mu, sd = pr.mean(0), pr.std(0)
+        msum = mask.sum().clamp(min=1)
+        _DIAG.update(rm_mu=((mu * mask).sum() / msum).item(), rm_sd=((sd * mask).sum() / msum).item(),
+                     rm_cv=((sd / mu.clamp(min=1e-6)) * mask).sum().item() / msum.item(),
+                     rm_zero=(((mu - kappa * sd) <= 0).float() * mask).sum().item() / msum.item())
+        r = (mu - kappa * sd).clamp(min=0)
     elif imp == "const":
         r = torch.full(negs.shape, cfg["const_r"], device=negs.device)
     else:   # cosine, cosmean: raw cosine similarity (no learned model, no uncertainty)
         r = F.cosine_similarity(u.unsqueeze(1), feats[negs], dim=-1).clamp(min=0)
+    if cfg.get("rmean"):   # rescale to a fixed mean imputed reward per batch (equal-mass controls), grading kept
+        r = r * cfg["rmean"] / ((r * mask).sum() / mask.sum().clamp(min=1)).clamp(min=1e-8)
     if imp in ("cosmean", "ens_matched"):
         cos = r if imp == "cosmean" else F.cosine_similarity(u.unsqueeze(1), feats[negs], dim=-1).clamp(min=0)
         target = (cos * mask).sum() / mask.sum().clamp(min=1)
@@ -492,6 +553,8 @@ def contrastive_loss(net, inp, valid, h, a, cfg, device):
 
 def run(cfg, data_path, out_dir, device="cuda", log=print):
     torch.manual_seed(cfg["seed"]); np.random.seed(cfg["seed"])
+    if cfg.get("rmean") == "auto":   # mean similarity reward of SPIRE's default sampler and features (spire_cosmean runs)
+        cfg["rmean"] = {"Musical_Instruments": 0.6067, "Industrial_and_Scientific": 0.5403, "Video_Games": 0.5379}[cfg["dataset"]]
     data = Data(data_path, cfg["maxlen"], device)
     if cfg["method"] == "pop":
         return run_pop(cfg, data, out_dir, device, log)
@@ -512,7 +575,7 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
     esr_sst = m == "llmesr" and cfg.get("esr_sst", False)     # LLM-ESR + semantic soft targets (additivity test)
     use_sem_neg = (m in ("snqn", "sa2c", "spire", "semsup") or esr_sst) and cfg.get("sem_neg", True)
     if use_sem_neg or m in ("spire", "semsup"):
-        feats = frozen_features(data, device)
+        feats = frozen_features(data, device, cfg.get("sem_feats", "mm"))
         if cfg.get("placebo", False):
             g = torch.Generator().manual_seed(1234 + cfg["seed"])
             perm = torch.randperm(feats.shape[0] - 1, generator=g) + 1
@@ -582,6 +645,8 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
                             u = state_profile(inp, feats, cfg["window"])[valid]
                             r_neg = impute_rewards(cfg, u, negs, a, feats, rm, kappa)
                             stats["rneg"] += (r_neg.sum() / (negs != a.unsqueeze(1)).sum().clamp(min=1)).item(); stats["nb"] += 1
+                            for kd in ("rm_mu", "rm_sd", "rm_cv", "rm_zero"):
+                                if kd in _DIAG: stats[kd] = stats.get(kd, 0.0) + _DIAG[kd]
                         y_neg = r_neg + gamma * v_same.unsqueeze(1)
                     q_neg = q_all.gather(1, negs)
                     td = td + F.mse_loss(q_neg, y_neg)
@@ -643,7 +708,8 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
         deadline = float(os.environ.get("SPIRE_DEADLINE", "1e18"))
         if (ep + 1) % cfg["eval_every"] == 0 or ep == cfg["epochs"] - 1 or (time.time() > deadline and best_state is None):
             res, _ = evaluate(net, data, "valid", device)
-            hist.append({"ep": ep, **{k: float(v) for k, v in res.items()}, **stats, "rneg_mean": stats["rneg"] / max(stats["nb"], 1)})
+            hist.append({"ep": ep, **{k: float(v) for k, v in res.items()}, **stats, "rneg_mean": stats["rneg"] / max(stats["nb"], 1),
+                         **{kd + "_mean": stats[kd] / max(stats["nb"], 1) for kd in ("rm_mu", "rm_sd", "rm_cv", "rm_zero") if kd in stats}})
             log(f"  ep {ep:3d} {time.time()-t0:6.0f}s ce {stats['ce']:.1f} td {stats['td']:.2f} act {stats['act']:.2f} | valid NDCG@10 {res['NDCG@10']:.4f} HR@10 {res['HR@10']:.4f}")
             if res["NDCG@10"] > best:
                 best, best_ep, bad = res["NDCG@10"], ep, 0
@@ -660,10 +726,12 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
     eta = max(etas, key=lambda e: vres[e]["NDCG@10"])
     test0, r0 = evaluate(net, data, "test", device, eta=0.0)
     testE, rE = evaluate(net, data, "test", device, eta=eta)
+    critic = critic_diagnostics(net, data, device) if net.rl else None
     out = {"cfg": cfg, "best_ep": best_ep, "train_time_s": time.time() - t0, "eta": eta,
            "valid": {str(e): {k: float(v) for k, v in vres[e].items()} for e in etas},
            "test_policy": {k: float(v) for k, v in test0.items()},
            "test": {k: float(v) for k, v in testE.items()}, "hist": hist}
+    if critic is not None: out["critic"] = critic
     name = cfg["name"]
     os.makedirs(out_dir, exist_ok=True)
     json.dump(out, open(f"{out_dir}/{name}.json", "w"), indent=1)

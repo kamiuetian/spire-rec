@@ -88,6 +88,22 @@ SUITES = {
                                                                 ("spire_cosine", dict(method="spire", impute="cosine"))]
              for tag, chg in [("lr5e-4", dict(lr=5e-4)), ("lr2e-3", dict(lr=2e-3)), ("dr0.1", dict(drop=0.1)), ("dr0.5", dict(drop=0.5))]],
     "smoke": [("sasrec_mm", dict(method="sasrec_mm")), ("sa2c", dict(method="sa2c")), ("spire", dict(method="spire"))],
+    # second review round (2026-12-14)
+    # E1: label smoothing past the old grid edge, and where the soft-target mass goes (near-misses only / uniform only)
+    "rv_ls": [(f"sasrec_mm_ls{e}", dict(method="sasrec_mm", ls=e)) for e in (0.3, 0.45, 0.6)],
+    "rv_mass": [("semsup_cosine_nearonly", dict(method="semsup", impute="cosine", neg_u=0, neg_s=16, rmean="auto")),
+                ("semsup_cosine_unionly", dict(method="semsup", impute="cosine", neg_u=16, neg_s=0, rmean="auto"))],
+    # E2: where the similarities come from: one modality only, or collaborative (SVD) vectors with no content
+    "rv_feats": [(f"semsup_cosine_{k}", dict(method="semsup", impute="cosine", sem_feats=k, rmean="auto")) for k in ("text", "img", "cf")],
+    # E3: extra seeds for the equivalence pairs and the main comparison
+    "rv_seeds": [("sasrec_mm", dict(method="sasrec_mm")), ("sa2c", dict(method="sa2c")),
+                 ("spire_cosine", dict(method="spire", impute="cosine")), ("semsup_cosine", dict(method="semsup", impute="cosine")),
+                 ("spire_cosmean", dict(method="spire", impute="cosmean")),
+                 ("llmesr_mm", dict(method="llmesr", esr_feats="mm")),
+                 ("llmesr_mm_sst", dict(method="llmesr", esr_feats="mm", esr_sst=True, impute="cosine"))],
+    "rv_spirep": [("spire", dict(method="spire"))],
+    # E4: soft-target weight on the LLM-ESR backbone
+    "rv_esrrho": [(f"llmesr_mm_sst_rho{r}", dict(method="llmesr", esr_feats="mm", esr_sst=True, impute="cosine", rho=r)) for r in (0.05, 0.2)],
 }
 SUITES["rev_all"] = SUITES["rev_match"] + SUITES["rev_sup"] + SUITES["rev_critic"]
 
