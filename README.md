@@ -20,7 +20,7 @@ All methods in the paper (SPIRE, SPIRE-P, the ablations and controls, and the tw
 | `results/` | one JSON per run (`<Dataset>__<run>__s<seed>.json`): config, validation and test metrics, training curve |
 | `summary/` | the `summary.json`/`summary.md` used for the paper, the agreement results and the tuning selection |
 
-Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks.zip>, 83 MB, all 568 runs); unzip it over `results/`. Release v1.0 holds the ranks of the first submission.
+Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks.zip>, 83 MB, the 568 runs up to the second revision round; the ranks of the 108 third-round runs in `results/spire-rv3-*` are not in it yet); unzip it over `results/`. Release v1.0 holds the ranks of the first submission.
 
 ## Setup
 
@@ -55,6 +55,9 @@ python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_s
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_seeds --seeds 4 5
 # revision controls: label smoothing up to 0.6, near-miss vs uniform mass, text/image/collaborative neighbours, LLM-ESR soft-target weight
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv_ls,rv_mass,rv_feats,rv_esrrho --seeds 0 1 2
+# third-round controls: similarity rewards in the critic (with/without bootstrapping unlogged actions), SimRec,
+# category / ItemKNN near-misses, label smoothing at dropout 0.1, LLM-ESR soft-target weight 0.01/0.025
+python src/run_all.py --data Musical_Instruments.npz --out results/ --suite rv3_critic,rv3_simrec,rv3_nbr,rv3_ls,rv3_esrrho --seeds 0 1 2
 # ablations, sensitivity, equal-budget tuning sweep
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite ablation,sens --seeds 0 1 2
 python src/run_all.py --data Musical_Instruments.npz --out results/ --suite tune --seeds 0
@@ -62,7 +65,7 @@ python src/run_all.py --data Musical_Instruments.npz --out results/ --suite tune
 python src/run_all.py --data Musical_Instruments.npz --out tmp/ --suite smoke --quick
 ```
 
-Run names map to the paper as follows: `spire_cosine` = SPIRE, `spire` = SPIRE-P (pre-specified ensemble imputation), `semsup_cosine` = Sup+Sim (SASRec-MM with the semantic soft-target term, no critic), `spire_cosmean` = SPIRE with a constant equal to the mean similarity, `llmesr_mm` = LLM-ESR-MM, `llmesr_mm_sst` = LLM-ESR-MM with soft targets, `sa2c` = SA2C-MM, `sasrec_mm` = SASRec-MM. The `semsup_cosine_nearonly`/`_unionly` and `semsup_cosine_text`/`_img`/`_cf` runs are the mass and neighbour-space controls, `sasrec_mm_ls<eps>` is label smoothing. All suites are listed in `SUITES` at the top of `src/run_all.py`; default hyperparameters are in `DEFAULT` at the end of `src/spire.py`. Existing result files are skipped, so an interrupted suite can be resumed.
+Run names map to the paper as follows: `spire_cosine` = SPIRE, `spire` = SPIRE-P (pre-specified ensemble imputation), `semsup_cosine` = Sup+Sim (SASRec-MM with the semantic soft-target term, no critic), `spire_cosmean` = SPIRE with a constant equal to the mean similarity, `llmesr_mm` = LLM-ESR-MM, `llmesr_mm_sst` = LLM-ESR-MM with soft targets, `sa2c` = SA2C-MM, `sasrec_mm` = SASRec-MM. The `semsup_cosine_nearonly`/`_unionly` and `semsup_cosine_text`/`_img`/`_cf` runs are the mass and neighbour-space controls, `sasrec_mm_ls<eps>` is label smoothing. Third round: `spire_cosine_crit` puts the similarity rewards in the critic only (ρ = 0), `spire_cosine_crit_nb` and `spire_cosine_nb` treat unlogged actions as one-step outcomes (`neg_boot=False`, no bootstrapping from the current state), `simrec_l<lambda>` is SimRec, `semsup_cosine_cat`/`_knn` take the near-misses from the target's category or its ItemKNN neighbours (category codes in `src/cats_*.npy`), `sasrec_mm_dr0.1_ls<eps>` and `semsup_cosine_dr0.1` compare label smoothing and soft targets at dropout 0.1, and `llmesr_mm_sst_rho<rho>` extends the LLM-ESR soft-target weight grid. `analysis/test_ratings_*.npy` hold the rating of every test target (used for Liked/Disliked-HR) and `analysis/hr_ci.py` bootstraps the liked/disliked hit-rate gains. All suites are listed in `SUITES` at the top of `src/run_all.py`; default hyperparameters are in `DEFAULT` at the end of `src/spire.py`. Existing result files are skipped, so an interrupted suite can be resumed.
 
 ## Reproducing the tables and figures
 

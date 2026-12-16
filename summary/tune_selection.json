@@ -1,14 +1,209 @@
 {
- "Industrial_and_Scientific|sasrec_mm": "_dr0.1",
- "Industrial_and_Scientific|llmesr_mm": "_lr5e-4",
- "Industrial_and_Scientific|sa2c": "_lr2e-3",
- "Industrial_and_Scientific|spire_cosine": "_dr0.5",
- "Musical_Instruments|sasrec_mm": "_dr0.1",
- "Musical_Instruments|llmesr_mm": "_lr5e-4",
- "Musical_Instruments|sa2c": "default",
- "Musical_Instruments|spire_cosine": "default",
- "Video_Games|sasrec_mm": "_dr0.1",
- "Video_Games|llmesr_mm": "_dr0.1",
- "Video_Games|sa2c": "_lr2e-3",
- "Video_Games|spire_cosine": "default"
+ "Musical_Instruments": {
+  "sasrec_mm": {
+   "winner": "sasrec_mm_dr0.1",
+   "valid_s0": {
+    "sasrec_mm": 0.03791930862478097,
+    "sasrec_mm_lr5e-4": 0.03832973711790725,
+    "sasrec_mm_lr2e-3": 0.037997654732816015,
+    "sasrec_mm_dr0.1": 0.03889984414947798,
+    "sasrec_mm_dr0.5": 0.03704101202261575
+   }
+  },
+  "llmesr_mm": {
+   "winner": "llmesr_mm_lr5e-4",
+   "valid_s0": {
+    "llmesr_mm": 0.0409040310554622,
+    "llmesr_mm_lr5e-4": 0.04105793821133905,
+    "llmesr_mm_lr2e-3": 0.04054424689526459,
+    "llmesr_mm_dr0.1": 0.0404452805011703,
+    "llmesr_mm_dr0.5": 0.04069302370044924
+   }
+  },
+  "sa2c": {
+   "winner": "sa2c",
+   "valid_s0": {
+    "sa2c": 0.038854376674206804,
+    "sa2c_lr5e-4": 0.038252912734970695,
+    "sa2c_lr2e-3": 0.0381591643211737,
+    "sa2c_dr0.1": 0.03863448957541366,
+    "sa2c_dr0.5": 0.03698888411909522
+   }
+  },
+  "spire_cosine": {
+   "winner": "spire_cosine",
+   "valid_s0": {
+    "spire_cosine": 0.043136927949419646,
+    "spire_cosine_lr5e-4": 0.04278100674928634,
+    "spire_cosine_lr2e-3": 0.04265218508577944,
+    "spire_cosine_dr0.1": 0.0420952847623212,
+    "spire_cosine_dr0.5": 0.04274762350803327
+   }
+  },
+  "ls": {
+   "winner": "sasrec_mm_ls0.2"
+  },
+  "simrec_best": {
+   "winner": "simrec_l0.3",
+   "valid": {
+    "simrec_l0.3": 0.04158550900731333,
+    "simrec_l0.6": 0.04119930626404828
+   }
+  },
+  "ls_dr_best": {
+   "winner": "sasrec_mm_dr0.1_ls0.2",
+   "valid": {
+    "sasrec_mm_dr0.1_ls0.2": 0.04032851586714042,
+    "sasrec_mm_dr0.1_ls0.3": 0.04031889149627355
+   }
+  },
+  "llmesr_mm_sst_best": {
+   "winner": "llmesr_mm_sst_rho0.025",
+   "valid": {
+    "llmesr_mm_sst_rho0.01": 0.04159293514292716,
+    "llmesr_mm_sst_rho0.025": 0.04212958242013722,
+    "llmesr_mm_sst_rho0.05": 0.04210176291994395,
+    "llmesr_mm_sst": 0.0418001747576413,
+    "llmesr_mm_sst_rho0.2": 0.03958769677016274
+   }
+  }
+ },
+ "Video_Games": {
+  "sasrec_mm": {
+   "winner": "sasrec_mm_dr0.1",
+   "valid_s0": {
+    "sasrec_mm": 0.06654292020849453,
+    "sasrec_mm_lr5e-4": 0.06642122831410756,
+    "sasrec_mm_lr2e-3": 0.06666908031269964,
+    "sasrec_mm_dr0.1": 0.06703022666033073,
+    "sasrec_mm_dr0.5": 0.06526326083388813
+   }
+  },
+  "llmesr_mm": {
+   "winner": "llmesr_mm_dr0.1",
+   "valid_s0": {
+    "llmesr_mm": 0.06717735137044939,
+    "llmesr_mm_lr5e-4": 0.06745151841501597,
+    "llmesr_mm_lr2e-3": 0.06701289840750932,
+    "llmesr_mm_dr0.1": 0.06773748021218019,
+    "llmesr_mm_dr0.5": 0.0653024184724125
+   }
+  },
+  "sa2c": {
+   "winner": "sa2c_lr2e-3",
+   "valid_s0": {
+    "sa2c": 0.06655215161193158,
+    "sa2c_lr5e-4": 0.06678541572680637,
+    "sa2c_lr2e-3": 0.06735179315167278,
+    "sa2c_dr0.1": 0.0665870922829643,
+    "sa2c_dr0.5": 0.06470254250484249
+   }
+  },
+  "spire_cosine": {
+   "winner": "spire_cosine",
+   "valid_s0": {
+    "spire_cosine": 0.07216988050299623,
+    "spire_cosine_lr5e-4": 0.07150189015419864,
+    "spire_cosine_lr2e-3": 0.07182622199284759,
+    "spire_cosine_dr0.1": 0.07095757481912421,
+    "spire_cosine_dr0.5": 0.06929232944142845
+   }
+  },
+  "ls": {
+   "winner": "sasrec_mm_ls0.2"
+  },
+  "simrec_best": {
+   "winner": "simrec_l0.3",
+   "valid": {
+    "simrec_l0.3": 0.07066512058810148,
+    "simrec_l0.6": 0.06842029417190999
+   }
+  },
+  "ls_dr_best": {
+   "winner": "sasrec_mm_dr0.1_ls0.3",
+   "valid": {
+    "sasrec_mm_dr0.1_ls0.2": 0.06773260170253186,
+    "sasrec_mm_dr0.1_ls0.3": 0.06807563951573127
+   }
+  },
+  "llmesr_mm_sst_best": {
+   "winner": "llmesr_mm_sst_rho0.05",
+   "valid": {
+    "llmesr_mm_sst_rho0.01": 0.0683452435841161,
+    "llmesr_mm_sst_rho0.025": 0.06893291448384153,
+    "llmesr_mm_sst_rho0.05": 0.0692682734467646,
+    "llmesr_mm_sst": 0.06878733621566611,
+    "llmesr_mm_sst_rho0.2": 0.066156838880513
+   }
+  }
+ },
+ "Industrial_and_Scientific": {
+  "sasrec_mm": {
+   "winner": "sasrec_mm_dr0.1",
+   "valid_s0": {
+    "sasrec_mm": 0.034118598359698146,
+    "sasrec_mm_lr5e-4": 0.033677628787246366,
+    "sasrec_mm_lr2e-3": 0.034101173130754225,
+    "sasrec_mm_dr0.1": 0.0344231135895507,
+    "sasrec_mm_dr0.5": 0.0330183169514748
+   }
+  },
+  "llmesr_mm": {
+   "winner": "llmesr_mm_lr5e-4",
+   "valid_s0": {
+    "llmesr_mm": 0.03798305184702734,
+    "llmesr_mm_lr5e-4": 0.038192982025410556,
+    "llmesr_mm_lr2e-3": 0.03703145164267894,
+    "llmesr_mm_dr0.1": 0.037526566292874826,
+    "llmesr_mm_dr0.5": 0.0380841045535451
+   }
+  },
+  "sa2c": {
+   "winner": "sa2c_lr2e-3",
+   "valid_s0": {
+    "sa2c": 0.033567148325951396,
+    "sa2c_lr5e-4": 0.033207547966305255,
+    "sa2c_lr2e-3": 0.03480488392698608,
+    "sa2c_dr0.1": 0.03403825534297225,
+    "sa2c_dr0.5": 0.033024709424718156
+   }
+  },
+  "spire_cosine": {
+   "winner": "spire_cosine_dr0.5",
+   "valid_s0": {
+    "spire_cosine": 0.03839789654650547,
+    "spire_cosine_lr5e-4": 0.038947765449647606,
+    "spire_cosine_lr2e-3": 0.0388509679181972,
+    "spire_cosine_dr0.1": 0.0383775679749785,
+    "spire_cosine_dr0.5": 0.039551570044066446
+   }
+  },
+  "ls": {
+   "winner": "sasrec_mm_ls0.3"
+  },
+  "simrec_best": {
+   "winner": "simrec_l0.6",
+   "valid": {
+    "simrec_l0.3": 0.037664851455740674,
+    "simrec_l0.6": 0.037984200367843064
+   }
+  },
+  "ls_dr_best": {
+   "winner": "sasrec_mm_dr0.1_ls0.3",
+   "valid": {
+    "sasrec_mm_dr0.1_ls0.2": 0.03565144857011984,
+    "sasrec_mm_dr0.1_ls0.3": 0.03593955666806907
+   }
+  },
+  "llmesr_mm_sst_best": {
+   "winner": "llmesr_mm_sst_rho0.05",
+   "valid": {
+    "llmesr_mm_sst_rho0.01": 0.038546920693321586,
+    "llmesr_mm_sst_rho0.025": 0.0388515190300234,
+    "llmesr_mm_sst_rho0.05": 0.03906104134291651,
+    "llmesr_mm_sst": 0.038809766952118484,
+    "llmesr_mm_sst_rho0.2": 0.03726548681903925
+   }
+  }
+ }
 }

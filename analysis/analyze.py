@@ -33,8 +33,8 @@ for ds in list(R):
                 R[ds][meth][sd]["test"]["LowHR@10"] = float((RK[ds][meth][sd][low] < 10).mean())
 
 METRICS = ["HR@10", "NDCG@10", "HR@20", "NDCG@20", "MRR", "SatNDCG@10", "LikedHR@10", "TailHR@10", "LowHR@10"]
-MAIN = ["pop", "ease", "itemknn", "gru4rec", "sasrec", "sasrec_t", "sasrec_mm", "llmesr", "llmesr_mm", "sqn", "snqn", "sa2c", "spire", "spire_cosine"]
-NICE = {"pop": "Pop", "ease": "EASE", "itemknn": "ItemKNN", "gru4rec": "GRU4Rec", "sasrec": "SASRec", "sasrec_t": "SASRec-T", "sasrec_mm": "SASRec-MM", "llmesr": "LLM-ESR", "llmesr_mm": "LLM-ESR-MM",
+MAIN = ["pop", "ease", "itemknn", "gru4rec", "sasrec", "sasrec_t", "sasrec_mm", "sasrec_mm_ls", "llmesr", "llmesr_mm", "sqn", "snqn", "sa2c", "spire", "spire_cosine"]
+NICE = {"pop": "Pop", "ease": "EASE", "itemknn": "ItemKNN", "gru4rec": "GRU4Rec", "sasrec": "SASRec", "sasrec_t": "SASRec-T", "sasrec_mm": "SASRec-MM", "sasrec_mm_ls": "SASRec-MM + LS", "llmesr": "LLM-ESR", "llmesr_mm": "LLM-ESR-MM",
         "sqn": "SQN-MM", "snqn": "SNQN-MM", "sa2c": "SA2C-MM", "spire": "SPIRE",
         "spire_nopess": "w/o pessimism ($\\kappa{=}0$)", "spire_cosine": "cosine imputation", "spire_noactor": "w/o actor imputation ($\\rho{=}0$)",
         "spire_binary": "binary reward", "spire_noimg": "w/o image", "spire_notext": "w/o text", "sa2c_binary": "SA2C-MM, binary reward",
@@ -55,6 +55,26 @@ for ds in list(R):
         TUNE_SEL.setdefault(ds, {})[m] = {"winner": win, "valid_s0": {c: _valid0(R[ds][c][0]) for c in cands}}
         R[ds][m + "_tuned"] = R[ds][win]
         if win in RK[ds]: RK[ds][m + "_tuned"] = RK[ds][win]
+# label-smoothed SASRec-MM as a main-table baseline: epsilon chosen on mean validation NDCG@10 over seeds
+LS_GRID = [f"sasrec_mm_ls{e}" for e in ("0.05", "0.1", "0.2", "0.3", "0.45", "0.6")]
+for ds in list(R):
+    cands = [c for c in LS_GRID if R[ds].get(c)]
+    if not cands: continue
+    win = max(cands, key=lambda c: np.mean([_valid0(j) for j in R[ds][c].values()]))
+    TUNE_SEL.setdefault(ds, {})["ls"] = {"winner": win}
+    R[ds]["sasrec_mm_ls"] = R[ds][win]
+    if win in RK[ds]: RK[ds]["sasrec_mm_ls"] = RK[ds][win]
+# review round 3: further validation-selected aliases (mean validation NDCG@10 over seeds; test never used)
+SEL_GRIDS = {"simrec_best": ["simrec_l0.3", "simrec_l0.6"], "ls_dr_best": ["sasrec_mm_dr0.1_ls0.2", "sasrec_mm_dr0.1_ls0.3"],
+             "llmesr_mm_sst_best": ["llmesr_mm_sst_rho0.01", "llmesr_mm_sst_rho0.025", "llmesr_mm_sst_rho0.05", "llmesr_mm_sst", "llmesr_mm_sst_rho0.2"]}
+for ds in list(R):
+    for alias, grid in SEL_GRIDS.items():
+        cands = [c for c in grid if R[ds].get(c)]
+        if not cands: continue
+        win = max(cands, key=lambda c: np.mean([_valid0(j) for j in R[ds][c].values()]))
+        TUNE_SEL.setdefault(ds, {})[alias] = {"winner": win, "valid": {c: float(np.mean([_valid0(j) for j in R[ds][c].values()])) for c in cands}}
+        R[ds][alias] = R[ds][win]
+        if win in RK[ds]: RK[ds][alias] = RK[ds][win]
 TUNED_FAMILY = ["ease", "itemknn", "sasrec_mm_tuned", "llmesr_mm_tuned", "sa2c_tuned"]
 
 def per_user_ndcg(r, k=10):
@@ -116,9 +136,19 @@ CONTRASTS = [("spire_cosine", "semsup_cosine"), ("spire", "semsup"), ("spire_cos
              # additivity: SPIRE soft targets on the LLM-ESR-MM backbone
              ("llmesr_mm_sst", "llmesr_mm"), ("spire_cosine", "llmesr_mm_sst"), ("semsup_cosine", "llmesr_mm_sst"),
              # equal-budget tuning: tuned SPIRE vs tuned baselines (seed-sign agreement)
-             ("spire_cosine_tuned", "sasrec_mm_tuned"), ("spire_cosine_tuned", "llmesr_mm_tuned"), ("spire_cosine_tuned", "sa2c_tuned")]
+             ("spire_cosine_tuned", "sasrec_mm_tuned"), ("spire_cosine_tuned", "llmesr_mm_tuned"), ("spire_cosine_tuned", "sa2c_tuned"),
+             # review round 3: critic-side similarity with and without bootstrapping unlogged actions
+             ("spire_cosine_crit", "sa2c"), ("spire_cosine_crit", "sasrec_mm"), ("spire_cosine_crit_nb", "sa2c"), ("spire_cosine_crit", "spire_cosine_crit_nb"),
+             ("spire_cosine_nb", "spire_cosine"),
+             # review round 3: SimRec, which items get the mass, label smoothing at matched dropout, LLM-ESR + SST rho grid
+             ("semsup_cosine", "simrec_best"), ("spire_cosine", "simrec_best"), ("simrec_best", "sasrec_mm_ls"),
+             ("semsup_cosine", "semsup_cosine_cat"), ("semsup_cosine", "semsup_cosine_knn"), ("semsup_cosine_knn", "semsup_cosine_cat"),
+             ("semsup_cosine_cat", "sasrec_mm_ls"), ("semsup_cosine_knn", "sasrec_mm_ls"),
+             ("semsup_cosine_dr0.1", "ls_dr_best"), ("semsup_cosine_dr0.1", "sasrec_mm_dr0.1"), ("ls_dr_best", "sasrec_mm_dr0.1"),
+             ("spire_cosine", "llmesr_mm_sst_best"), ("llmesr_mm_sst_best", "llmesr_mm"), ("semsup_cosine", "llmesr_mm_sst_best")]
 # equivalence (TOST, paired over users) for pairs we claim are indistinguishable; margin = 2% of the reference mean
-TOST = [("spire_cosine", "semsup_cosine"), ("spire_cosine", "spire_cosmean"), ("sa2c_q", "sa2c"), ("le_style_q", "le_style"), ("spire_cosine", "llmesr_mm_sst"), ("llmesr_mm_sst", "llmesr_mm")]
+TOST = [("spire_cosine", "semsup_cosine"), ("spire_cosine", "spire_cosmean"), ("sa2c_q", "sa2c"), ("le_style_q", "le_style"), ("spire_cosine", "llmesr_mm_sst"), ("llmesr_mm_sst", "llmesr_mm"),
+        ("spire_cosine_crit_nb", "sa2c"), ("spire_cosine_nb", "spire_cosine"), ("spire_cosine", "llmesr_mm_sst_best")]
 TOST_MARGIN = 0.02
 for ds in sorted(R):
     lines.append(f"\n### Paired contrasts {ds} (per-user NDCG@10, shared seeds, unadjusted)\n")
@@ -183,6 +213,12 @@ for ds in sorted(R):
             for k in ("rm_mu_mean", "rm_sd_mean", "rm_cv_mean", "rm_zero_mean"):
                 agg[k] = float(np.mean([np.mean([h[k] for h in R[ds][m][s]["hist"] if k in h]) for s in R[ds][m] if any(k in h for h in R[ds][m][s].get("hist", []))]))
             out_json[ds].setdefault("_rm_diag", {})[m] = agg
+    # advantage-weight diagnostics (review round 3): sd of the weights, share clipped at wmax, sd of the advantage
+    for m in R[ds]:
+        ks = ("w_sd_mean", "w_clip_mean", "adv_sd_mean")
+        hs = [R[ds][m][s].get("hist", []) for s in R[ds][m]]
+        if any(k in h for hh in hs for h in hh for k in ks):
+            out_json[ds].setdefault("_w_diag", {})[m] = {k: float(np.mean([np.mean([h[k] for h in hh if k in h]) for hh in hs if any(k in h for h in hh)])) for k in ks}
     # mean imputed reward per unlogged action (recorded from review round 2 on)
     for m in R[ds]:
         rm = [R[ds][m][s]["hist"][-1].get("rneg_mean") for s in R[ds][m] if R[ds][m][s].get("hist")]

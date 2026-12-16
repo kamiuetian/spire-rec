@@ -293,6 +293,54 @@ def semantic_neighbors(feats, k, device, chunk=4096):
     return nb
 
 
+def alt_neighbors(data, kind, k, seed, device, ds):
+    """Near-miss pools that are not defined by the content embedding (third review round):
+    itemknn  : top-k items by cosine of item columns of the binary training matrix (behavioural neighbours)
+    category : k random items of the same second-level Amazon category (taxonomy only, no embedding)"""
+    n = data.n_items + 1
+    if kind == "itemknn":
+        import scipy.sparse as sp
+        rows, cols = [], []
+        for ui, s in enumerate(data.seqs):
+            it = np.unique(np.asarray(s[:-2], dtype=np.int64))
+            rows.append(np.full(len(it), ui)); cols.append(it)
+        rows = np.concatenate(rows); cols = np.concatenate(cols)
+        X = sp.csr_matrix((np.ones(len(rows), dtype=np.float32), (rows, cols)), shape=(data.n_users, n)).tocsc()
+        norm = np.sqrt(np.asarray(X.multiply(X).sum(0)).ravel()).clip(min=1e-8)
+        Xt = X.T.tocsr()
+        nb = np.zeros((n, k), dtype=np.int64)
+        rng = np.random.RandomState(seed)
+        for s0 in range(1, n, 2048):
+            C = (Xt[s0:s0 + 2048] @ X).toarray() / norm[s0:s0 + 2048, None] / norm[None, :]
+            C[:, 0] = -9; C[np.arange(C.shape[0]), np.arange(s0, min(s0 + 2048, n))] = -9
+            C = C + 1e-6 * rng.rand(*C.shape)      # random tie-break among items without co-occurrence
+            nb[s0:s0 + 2048] = np.argpartition(-C, k, 1)[:, :k]
+        return torch.tensor(nb, device=device)
+    cats = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"cats_{ds}.npy"))
+    rng = np.random.RandomState(seed)
+    nb = np.zeros((n, k), dtype=np.int64)
+    groups = {}
+    for i in range(1, n): groups.setdefault(int(cats[i]), []).append(i)
+    for i in range(1, n):
+        g = np.array([j for j in groups[int(cats[i])] if j != i]) if len(groups[int(cats[i])]) > 1 else np.arange(1, n)
+        nb[i] = rng.choice(g, k, replace=len(g) < k)
+    return torch.tensor(nb, device=device)
+
+
+def simrec_targets(feats, k, thr, temp, device, chunk=2048):
+    """SimRec (Brody & Lagziel, 2024) target distribution per item: softmax(cos/T) over the k most similar items
+    (the item itself included), items below the similarity threshold removed."""
+    fn = F.normalize(feats, dim=-1); n = fn.shape[0]
+    idx = torch.zeros(n, k, dtype=torch.long, device=device); p = torch.zeros(n, k, device=device)
+    for s in range(1, n, chunk):
+        sim = fn[s:s + chunk] @ fn.T
+        sim[:, 0] = -9
+        v, i = sim.topk(k, -1)
+        v = torch.where(v >= thr, v / temp, torch.full_like(v, -1e9))
+        idx[s:s + chunk] = i; p[s:s + chunk] = torch.softmax(v, -1)
+    return idx, p
+
+
 def train_reward_model(data, cfg, feats, X, Rr, nbrs, device, log):
     K = cfg["rm_heads"]
     rm = RewardEnsemble(feats.shape[1], K).to(device)
@@ -581,6 +629,11 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
             perm = torch.randperm(feats.shape[0] - 1, generator=g) + 1
             feats = torch.cat([feats[:1], feats[perm.to(device)]], 0)
         nbrs = semantic_neighbors(feats, cfg["n_nbr"], device)
+        if cfg.get("nbr_src", "emb") != "emb":
+            nbrs = alt_neighbors(data, cfg["nbr_src"], cfg["n_nbr"], 4321, device, cfg["dataset"])
+    if m == "simrec":
+        sr_idx, sr_p = simrec_targets(frozen_features(data, device, cfg.get("sem_feats", "text")),
+                                      cfg["simrec_k"], cfg["simrec_thr"], cfg["simrec_T"], device)
     if m in ("spire", "semsup") and cfg["impute"] in ("ensemble", "ens_matched"):
         rm = train_reward_model(data, cfg, feats, X, Rr, nbrs, device, log)
     gamma, kappa = cfg["gamma"], cfg["kappa"]
@@ -647,14 +700,21 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
                             stats["rneg"] += (r_neg.sum() / (negs != a.unsqueeze(1)).sum().clamp(min=1)).item(); stats["nb"] += 1
                             for kd in ("rm_mu", "rm_sd", "rm_cv", "rm_zero"):
                                 if kd in _DIAG: stats[kd] = stats.get(kd, 0.0) + _DIAG[kd]
-                        y_neg = r_neg + gamma * v_same.unsqueeze(1)
+                        # default (SNQN/SA2C convention): an unlogged action keeps the user in the same state and
+                        # bootstraps from it; neg_boot=False treats it as a one-step outcome with target r_neg only
+                        y_neg = r_neg + gamma * v_same.unsqueeze(1) if cfg.get("neg_boot", True) else r_neg
                     q_neg = q_all.gather(1, negs)
                     td = td + F.mse_loss(q_neg, y_neg)
                     if m in ("sa2c", "spire") and ep >= cfg["warm"]:
                         with torch.no_grad():
                             adv = q_pos - torch.cat([q_pos.unsqueeze(1), q_neg], 1).mean(1)
-                            w = torch.exp(adv / cfg["beta"]).clamp(max=cfg["wmax"])
+                            w0 = torch.exp(adv / cfg["beta"])
+                            w = w0.clamp(max=cfg["wmax"])
                             w = w / w.mean()
+                            stats["w_sd"] = stats.get("w_sd", 0.0) + w.std().item()
+                            stats["w_clip"] = stats.get("w_clip", 0.0) + (w0 > cfg["wmax"]).float().mean().item()
+                            stats["adv_sd"] = stats.get("adv_sd", 0.0) + adv.std().item()
+                            stats["nw"] = stats.get("nw", 0) + 1
                         loss_actor = (w * ce).mean()
                     if m == "spire" and cfg["rho"] > 0:
                         # reward-weighted MLE on imputed (pessimistic) actions
@@ -696,6 +756,11 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
                 lp = torch.log_softmax(logits, -1).gather(1, negs)
                 act = -(r_neg * lp).sum(1).mean(); stats["act"] += act.item()
                 loss = loss_actor + cfg["rho"] * act
+            elif m == "simrec":
+                # (1 - lambda) * next-item CE + lambda * CE towards the item-similarity distribution of the target
+                lsm = torch.log_softmax(logits, -1)
+                sim_l = -(sr_p[a] * lsm.gather(1, sr_idx[a])).sum(1).mean(); stats["act"] += sim_l.item()
+                loss = (1 - cfg["simrec_lam"]) * loss_actor + cfg["simrec_lam"] * sim_l
             else:
                 loss = loss_actor
             opt.zero_grad(); loss.backward()
@@ -709,7 +774,8 @@ def run(cfg, data_path, out_dir, device="cuda", log=print):
         if (ep + 1) % cfg["eval_every"] == 0 or ep == cfg["epochs"] - 1 or (time.time() > deadline and best_state is None):
             res, _ = evaluate(net, data, "valid", device)
             hist.append({"ep": ep, **{k: float(v) for k, v in res.items()}, **stats, "rneg_mean": stats["rneg"] / max(stats["nb"], 1),
-                         **{kd + "_mean": stats[kd] / max(stats["nb"], 1) for kd in ("rm_mu", "rm_sd", "rm_cv", "rm_zero") if kd in stats}})
+                         **{kd + "_mean": stats[kd] / max(stats["nb"], 1) for kd in ("rm_mu", "rm_sd", "rm_cv", "rm_zero") if kd in stats},
+                         **{kd + "_mean": stats[kd] / max(stats.get("nw", 0), 1) for kd in ("w_sd", "w_clip", "adv_sd") if kd in stats}})
             log(f"  ep {ep:3d} {time.time()-t0:6.0f}s ce {stats['ce']:.1f} td {stats['td']:.2f} act {stats['act']:.2f} | valid NDCG@10 {res['NDCG@10']:.4f} HR@10 {res['HR@10']:.4f}")
             if res["NDCG@10"] > best:
                 best, best_ep, bad = res["NDCG@10"], ep, 0
@@ -745,4 +811,5 @@ DEFAULT = dict(d=64, maxlen=50, layers=2, heads=2, drop=0.3, lr=1e-3, wd=0.0, bs
                gamma=0.5, alpha=0.5, tau=0.01, neg_u=8, neg_s=8, n_nbr=50, sem_neg=True,
                warm=4, beta=1.0, wmax=3.0,
                impute="ensemble", const_r=0.05, rm_heads=5, rm_epochs=3, window=10, kappa=1.0, lam=1.0, rho=0.1,
-               esr_n=10, esr_alpha=0.1)
+               esr_n=10, esr_alpha=0.1,
+               simrec_k=1000, simrec_thr=0.6, simrec_T=0.5, simrec_lam=0.3)

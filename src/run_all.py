@@ -104,6 +104,21 @@ SUITES = {
     "rv_spirep": [("spire", dict(method="spire"))],
     # E4: soft-target weight on the LLM-ESR backbone
     "rv_esrrho": [(f"llmesr_mm_sst_rho{r}", dict(method="llmesr", esr_feats="mm", esr_sst=True, impute="cosine", rho=r)) for r in (0.05, 0.2)],
+    # third review round (2026-12-16)
+    # R1: similarity rewards in the critic only (same mass as SPIRE); critic without bootstrapping unlogged actions
+    "rv3_critic": [("spire_cosine_crit", dict(method="spire", impute="cosine", rho=0.0)),
+                   ("spire_cosine_nb", dict(method="spire", impute="cosine", neg_boot=False)),
+                   ("spire_cosine_crit_nb", dict(method="spire", impute="cosine", rho=0.0, neg_boot=False))],
+    # R3: SimRec (Brody & Lagziel, 2024) on the SASRec-MM backbone, lambda selected on validation
+    "rv3_simrec": [(f"simrec_l{l}", dict(method="simrec", sem_feats="text", simrec_lam=l)) for l in (0.3, 0.6)],
+    # R4/R5: near-miss pools from the taxonomy only, or from behavioural (ItemKNN) neighbours; text similarity, same mass
+    "rv3_nbr": [("semsup_cosine_cat", dict(method="semsup", impute="cosine", sem_feats="text", nbr_src="category", rmean="auto")),
+                ("semsup_cosine_knn", dict(method="semsup", impute="cosine", sem_feats="text", nbr_src="itemknn", rmean="auto"))],
+    # R7: label smoothing on the dropout that validation prefers, and the soft targets at the same dropout
+    "rv3_ls": [(f"sasrec_mm_dr0.1_ls{e}", dict(method="sasrec_mm", drop=0.1, ls=e)) for e in (0.2, 0.3)]
+              + [("semsup_cosine_dr0.1", dict(method="semsup", impute="cosine", drop=0.1))],
+    # R6: smaller soft-target weights on LLM-ESR-MM
+    "rv3_esrrho": [(f"llmesr_mm_sst_rho{r}", dict(method="llmesr", esr_feats="mm", esr_sst=True, impute="cosine", rho=r)) for r in (0.01, 0.025)],
 }
 SUITES["rev_all"] = SUITES["rev_match"] + SUITES["rev_sup"] + SUITES["rev_critic"]
 
