@@ -20,7 +20,7 @@ All methods in the paper (SPIRE, SPIRE-P, the ablations and controls, and the tw
 | `results/` | one JSON per run (`<Dataset>__<run>__s<seed>.json`): config, validation and test metrics, training curve |
 | `summary/` | the `summary.json`/`summary.md` used for the paper, the agreement results and the tuning selection |
 
-Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks.zip>, 83 MB, the 568 runs up to the second revision round; the ranks of the 108 third-round runs in `results/spire-rv3-*` are not in it yet); unzip it over `results/`. Release v1.0 holds the ranks of the first submission.
+Per-user test ranks (`*_ranks.npy`, needed for the significance tests) are too large for the repository and are attached to the GitHub release as `ranks.zip` (direct download: <https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks.zip>, 83 MB, the 568 runs up to the second revision round) and `ranks_rv3.zip` (<https://github.com/kamiuetian/spire-rec/releases/download/v2.0/ranks_rv3.zip>, 16 MB, the 108 third-round runs in `results/spire-rv3-*`); unzip both over `results/`. Release v1.0 holds the ranks of the first submission.
 
 ## Setup
 
@@ -76,7 +76,7 @@ python analysis/make_figs.py summary/summary.json figures/
 python analysis/diagnose_agreement.py Musical_Instruments.npz Industrial_and_Scientific.npz Video_Games.npz --out summary/agreement.json
 ```
 
-`results/` in this repository contains every run reported in the paper, so the first three commands reproduce the paper's numbers without retraining (unzip `ranks.zip` first for the significance tests).
+`results/` in this repository contains every run reported in the paper, so the first three commands reproduce the paper's numbers without retraining (unzip `ranks.zip` and `ranks_rv3.zip` first for the significance tests).
 
 ## License
 
